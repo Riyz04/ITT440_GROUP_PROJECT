@@ -1,0 +1,211 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <sys/socket.h>
+#include <arpa/inet.h>
+#include <pthread.h>  // utk mutlithreading
+#include <signal.h>
+
+#define BUFFER_SIZE 1024
+
+// Reverse incoming string
+void reverseString(char str[]) {
+    int length = strlen(str);
+    char temp;
+
+    for (int i = 0; i < length / 2; i++) {
+        temp = str[i];
+        str[i] = str[length - i - 1];
+        str[length - i - 1] = temp;
+    }
+}
+
+// Handle each client connection
+void *handleClient(void *arg) {
+    int client_socket = *(int *)arg;
+    free(arg);
+
+    char buffer[BUFFER_SIZE];
+    char ch;
+    int length = 0;
+    int read_size;
+    char error[] = "Message jangan panjang please!\n";
+
+    // Receive messages repeatedly
+    while ((read_size = recv(client_socket, &ch, 1, 0)) > 0) {
+
+        // Collect characters until newline
+        if (ch != '\n') {
+            if (length >= BUFFER_SIZE - 1) {
+                printf("Message panjang!\n");
+
+                send(client_socket, error, strlen(error), 0);
+                break;  //supaya tak buffer overflow
+            }
+
+            buffer[length++] = ch;
+            continue;
+        }
+
+        // Remove carriage return if present
+        if (length > 0 && buffer[length - 1] == '\r') {
+            length--;
+  }
+
+        buffer[length] = '\0';
+
+        printf("\nClient socket %d\n", client_socket);
+        printf("Message diterima: %s\n", buffer);
+
+        // Reverse the string
+        reverseString(buffer);
+
+        printf("Reversed / Gostan : %s\n", buffer);
+
+        // Add newline to the response
+        buffer[length] = '\n';
+
+        // Send complete response to client
+        int sent = 0;
+        int send_size;
+
+
+        while (sent < length + 1) {
+            send_size = send(client_socket, buffer + sent, length + 1 - sent, 0);
+
+            if (send_size <= 0) {
+                break;
+            }
+
+            sent += send_size;
+        }
+
+        if (sent < length + 1) {
+            printf("Gagal hantar reversed.\n");
+            break;
+        }
+
+        // Reset for next message
+        length = 0;
+    }
+
+    if (read_size < 0) {
+        perror("Gagal terima");
+    }
+
+    printf("\nClient socket %d disconnected.\n", client_socket);
+
+    close(client_socket);
+
+    return NULL;
+}
+
+int main(void) {   // main function
+    int socket_desc, new_socket;
+ int port;  // utk user pilih port sendiri
+    struct sockaddr_in server, client;
+    socklen_t c;  //utk store size of client address
+    pthread_t thread_id;   //utk tahu thread yg baru kena buat
+
+    // Prevent server termination when a client disconnects
+    signal(SIGPIPE, SIG_IGN);
+
+    printf(" SERVER SIDE\n");
+
+    // Get listening port from user & capture user input
+    printf("Type desire server port: ");
+
+    if (scanf("%d", &port) != 1 || port < 1024 || port > 65535) {  //cant be less than 1024
+        printf("Invalid port number, Tolong pilih antara 1024 hingga 65535 sahaja!\n");
+        return 1;
+    }
+
+    // Create TCP socket
+    socket_desc = socket(AF_INET, SOCK_STREAM, 0);
+
+    if (socket_desc == -1) {
+        perror("Socket creation failed");
+        return 1;
+    }
+
+    printf("Socket created \n");
+
+    // Allow reuse of server port
+    int option = 1;
+
+    setsockopt(socket_desc, SOL_SOCKET, SO_REUSEADDR, &option, sizeof(option));
+
+    // Prepare server address
+    memset(&server, 0, sizeof(server));
+
+    server.sin_family = AF_INET;   //guna IPv4 utk addressing
+    server.sin_addr.s_addr = INADDR_ANY;  //Listen dekat smua local IPv4 interfaces
+    server.sin_port = htons(port);  // convert port network byte order & allow user to select port
+
+    // Bind socket to port
+    if (bind(socket_desc, (struct sockaddr *)&server, sizeof(server)) < 0) {
+        perror("Bind failed");
+        close(socket_desc);
+        return 1;
+    }
+
+    printf("Binding successful.\n");
+
+    // Listen for incoming connections
+    if (listen(socket_desc, 5) < 0) {
+        perror("Listen failed");
+        close(socket_desc);
+  return 1;
+    }
+
+    printf("Server listening on port %d...\n", port);
+    printf("Waiting 1000 years for incoming connections...\n");
+
+    // Accept multiple client connections
+    while (1) {
+        c = sizeof(client);
+
+        new_socket = accept(socket_desc, (struct sockaddr *)&client, &c);
+
+        if (new_socket < 0) {
+            perror("Accept failed");
+            continue;
+        }
+
+        // Display client connection details
+        printf("\n CLIENT CONNECTED\n");
+        printf("Client IP   : %s\n", inet_ntoa(client.sin_addr));
+        printf("Client Port : %d\n", ntohs(client.sin_port));
+        printf("Socket ID   : %d\n", new_socket);
+
+        // Allocate memory for client socket
+        int *client_sock = malloc(sizeof(int));
+
+        if (client_sock == NULL) {
+            close(new_socket);
+            continue;
+        }
+
+        *client_sock = new_socket;
+
+        // Create a new thread for each client
+        if (pthread_create(&thread_id, NULL, handleClient, client_sock) != 0) {
+            printf("Thread creation failed.\n");
+            free(client_sock);
+            close(new_socket);
+            continue;
+        }
+
+        pthread_detach(thread_id);
+
+        printf("Client thread created.\n");
+        printf("Waiting for next connection...\n");
+    }
+
+    close(socket_desc);
+
+    return 0;
+}
+
+
