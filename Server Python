@@ -1,0 +1,62 @@
+import socket
+import os
+import signal
+
+s = socket.socket()
+
+print("             ~SERVER PYTHON~                 ")
+print("=============================================")
+print("        Socket successfully created          ")
+
+port = int(input("Enter server port number: "))
+
+s.bind(('', port))
+print("Socket binded to " + str(port))
+
+s.listen(5)
+print("\nServer is waiting.....")
+
+signal.signal(signal.SIGCHLD, signal.SIG_IGN)
+print("=============================================")
+
+while True:
+    try:
+        c, addr = s.accept()
+
+    except KeyboardInterrupt:
+        print("\nServer stopped.")
+        s.close()
+        break
+
+    print("=============================================")
+    print("Connected client : " + str(addr))
+    pid = os.fork()
+
+    if pid == 0:
+        s.close()
+
+        try:
+            while True:
+                data = c.recv(1024)
+
+                if not data:
+                    break
+
+                message = data.decode().rstrip("\r\n")
+                reverse = message[::-1]
+
+                print("Information from client : " + message)
+                print("Reverse Information : " + reverse + "\n")
+
+                c.sendall((reverse + "\n").encode())
+
+        except OSError as e:
+            print("Connection error : ", e)
+
+        finally:
+            print("Client disconnected : " + str(addr))
+            c.close()
+            os._exit(0)
+
+    else:
+        c.close()
