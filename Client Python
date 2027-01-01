@@ -1,0 +1,49 @@
+
+import socket
+
+
+server_ip = input("Enter Server IP Address: ")
+server_port = int(input("Enter Server Port Number: "))
+
+
+client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+
+try:
+
+    client.connect((server_ip, server_port))
+    print("Connected to server successfully!")
+
+    while True:
+        message = input("\nEnter a message (or type 'exit' to quit): ")
+
+        if message.lower() == "exit":
+            print("Disconnecting from server...")
+            break
+
+        if message == "":
+            print("Please enter a message.")
+            continue
+
+        client.sendall(message.encode("utf-8"))
+
+       
+        response = client.recv(1024)
+
+        if not response:
+            print("Server disconnected.")
+            break
+
+        print("Server response:", response.decode("utf-8"))
+
+except ConnectionRefusedError:
+    print("Error: Server is not running!")
+
+except ValueError:
+    print("Error: Port number must be a number!")
+
+except OSError as error:
+    print("Connection error:", error)
+
+finally:
+    client.close()
+    print("Client connection closed.")
